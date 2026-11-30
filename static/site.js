@@ -34,10 +34,16 @@
       copy.hidden = false;
       const label = copy.querySelector("span");
       const text = label.textContent;
+      // The status region says it to screen readers too.
+      const said = share.querySelector(".share-status");
       copy.addEventListener("click", () => {
         navigator.clipboard.writeText(copy.dataset.shareCopy).then(() => {
           label.textContent = copy.dataset.done;
-          setTimeout(() => (label.textContent = text), 2000);
+          if (said) said.textContent = copy.dataset.done;
+          setTimeout(() => {
+            label.textContent = text;
+            if (said) said.textContent = "";
+          }, 2000);
         });
       });
     }

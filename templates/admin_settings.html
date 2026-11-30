@@ -17,7 +17,7 @@
     <small>{{t .Lang "profiles_hint"}}</small>
   </fieldset>
   </div>
-  <span class="status" id="upload-status" data-uploading="{{t .Lang "uploading"}}" data-failed="{{t .Lang "upload_failed"}}"></span>
+  <span class="status" id="upload-status" role="status" data-uploading="{{t .Lang "uploading"}}" data-failed="{{t .Lang "upload_failed"}}"></span>
   <input type="file" id="img-file" accept="image/jpeg,image/png,image/gif,image/webp,image/svg+xml" hidden>
   <button class="btn primary">{{t .Lang "save"}}</button>
 </form>

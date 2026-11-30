@@ -152,6 +152,7 @@ type editPage struct {
 	Post      Post
 	BskyOn    bool      // Bluesky is set up
 	BskySent  string    // when the link went out, in the admin's words
+	BskyRetry string    // when the next automatic try after a failure is due
 	Tabs      []editTab // the original language first
 	New       bool
 	TagsText  string
@@ -191,6 +192,9 @@ func (a *App) editData(r *http.Request, p Post, isNew bool) editPage {
 	e.BskyOn = a.bsky != nil
 	if p.Bluesky != nil {
 		e.BskySent = formatDate(e.Lang, p.Bluesky.SentAt.In(time.Local)) + " " + p.Bluesky.SentAt.In(time.Local).Format("15:04")
+	}
+	if p.BlueskyError != "" && !p.BlueskyRetryAt.IsZero() {
+		e.BskyRetry = formatDate(e.Lang, p.BlueskyRetryAt.In(time.Local)) + " " + p.BlueskyRetryAt.In(time.Local).Format("15:04")
 	}
 	for _, l := range []string{e.Post.Lang, otherLang(e.Post.Lang)} {
 		tab := editTab{Lang: l, Name: t(l, "lang_name")}
@@ -326,6 +330,9 @@ func (a *App) handleSave(w http.ResponseWriter, r *http.Request) {
 				return errNotFound
 			}
 		}
+		if id != "" && p.Slug != in.Slug && p.live(now) {
+			d.renameSlug(p.Slug, in.Slug)
+		}
 		draft := p.Draft
 		if id == "" {
 			draft = true
@@ -353,7 +360,7 @@ func (a *App) handleSave(w http.ResponseWriter, r *http.Request) {
 		// failure asks for another try.
 		if p.Bluesky == nil {
 			if in.SendBluesky && (!p.SendBluesky || p.BlueskyError != "") {
-				p.BlueskyError = ""
+				p.BlueskyError, p.BlueskyTries, p.BlueskyRetryAt = "", 0, time.Time{}
 			}
 			p.SendBluesky = in.SendBluesky
 		}
@@ -408,7 +415,7 @@ func (a *App) saveError(w http.ResponseWriter, r *http.Request, in Post, id stri
 		a.store.view(func(d *Data) {
 			if p := d.post(id); p != nil {
 				in.ID, in.Draft, in.PublishedAt, in.CreatedAt = p.ID, p.Draft, p.PublishedAt, p.CreatedAt
-				in.Bluesky, in.BlueskyError = p.Bluesky, p.BlueskyError
+				in.Bluesky, in.BlueskyError, in.BlueskyRetryAt = p.Bluesky, p.BlueskyError, p.BlueskyRetryAt
 			}
 		})
 	} else {
@@ -441,7 +448,7 @@ func (a *App) handleDelete(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) handlePreview(w http.ResponseWriter, r *http.Request) {
-	h, err := a.md.render(r.FormValue("body"))
+	h, err := a.md.renderIn(r.FormValue("body"), r.FormValue("lang"))
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return

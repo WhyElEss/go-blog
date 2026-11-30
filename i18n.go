@@ -29,6 +29,7 @@ var messages = map[string][2]string{
 	// read_in is written in the language it offers.
 	"read_in":      {"Читать на русском", "Read in English"},
 	"lang_name":    {"Русский", "English"},
+	"open_image":   {"Открыть картинку", "Open image"},
 	"to_top":       {"Наверх", "Back to top"},
 	"theme_auto":   {"Тема: как в системе", "Theme: follows the system"},
 	"theme_light":  {"Тема: светлая", "Theme: light"},
@@ -200,6 +201,8 @@ var messages = map[string][2]string{
 	"bsky_open":        {"Открыть пост в Bluesky", "Open the Bluesky post"},
 	"bsky_error":       {"Не удалось отправить: %s. Сохраните запись с галочкой, чтобы попробовать ещё раз.", "Could not send: %s. Save with the box ticked to try again."},
 	"bsky_off":         {"Bluesky не настроен: нужны BLUESKY_HANDLE и BLUESKY_APP_PASSWORD в .env.", "Bluesky is not set up: BLUESKY_HANDLE and BLUESKY_APP_PASSWORD in .env are needed."},
+	"lang_tabs":        {"Язык текста", "Text language"},
+	"bsky_retry":       {"Следующая попытка сама — %s.", "The next try is automatic, at %s."},
 	"bsky_sent":        {"Сохранено и отправлено в Bluesky.", "Saved and posted to Bluesky."},
 	"bsky_failed":      {"Сохранено, но в Bluesky отправить не удалось — подробности ниже.", "Saved, but posting to Bluesky failed: see below."},
 }

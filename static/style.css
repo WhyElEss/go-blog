@@ -115,6 +115,8 @@ main.wrap { flex: 1; padding-top: 2.5rem; padding-bottom: 3rem; }
 .share .icon { width: 1em; height: 1em; flex: none; fill: var(--text); }
 .share .icon.line { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .share [hidden], .share.native .share-wide { display: none; }
+/* Read out by screen readers when a link is copied (site.js); not drawn. */
+.share-status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 /* The share mark in the place of the follow box's heart, same size. */
 .share-mark { flex: none; width: 2.6rem; height: 2.6rem; fill: none; stroke: #6f9fd8; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .share + .follow { margin-top: 1rem; }

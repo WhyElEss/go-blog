@@ -11,6 +11,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -107,7 +108,8 @@ func (a *App) routes() http.Handler {
 	}
 	mux.HandleFunc("GET /robots.txt", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-		w.Write([]byte("User-agent: *\nDisallow: /admin/\n\nSitemap: " + a.origin(r) + "/sitemap.xml\n"))
+		// /lang/ only sets the reader's language cookie and redirects.
+		w.Write([]byte("User-agent: *\nDisallow: /admin/\nDisallow: /lang/\n\nSitemap: " + a.origin(r) + "/sitemap.xml\n"))
 	})
 	mux.HandleFunc("GET /sitemap.xml", a.handleSitemap)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("ok\n")) })
@@ -218,7 +220,15 @@ func isHTTPS(r *http.Request) bool {
 	return r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
 }
 
-// origin is the scheme and host visitors use, for absolute links.
+// requestHost is a Host header that can only be a host name or address
+// with an optional port.
+var requestHost = regexp.MustCompile(`^([A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*|\[[0-9A-Fa-f:.]+\])(:[0-9]{1,5})?$`)
+
+// origin is the scheme and host visitors use, for absolute links in
+// pages, feeds, robots.txt and the sitemap: BASE_URL when set (it is on a
+// public install). Without it the request's Host stands in, and only when
+// it is a plain host name, so a crafted header cannot put anything else
+// into those links.
 func (a *App) origin(r *http.Request) string {
 	if a.cfg.BaseURL != "" {
 		return a.cfg.BaseURL
@@ -227,7 +237,11 @@ func (a *App) origin(r *http.Request) string {
 	if isHTTPS(r) {
 		scheme = "https"
 	}
-	return scheme + "://" + r.Host
+	host := r.Host
+	if !requestHost.MatchString(host) {
+		host = "localhost"
+	}
+	return scheme + "://" + strings.ToLower(host)
 }
 
 // handleImage serves uploads. A file changes under its name only when

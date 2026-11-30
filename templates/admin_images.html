@@ -2,7 +2,7 @@
 <div class="bar">
   <h1>{{t .Lang "images"}}</h1>
   <button type="button" class="btn primary" data-library-upload>{{t .Lang "upload"}}</button>
-  <span class="status" id="upload-status" data-uploading="{{t .Lang "uploading"}}" data-failed="{{t .Lang "upload_failed"}}"></span>
+  <span class="status" id="upload-status" role="status" data-uploading="{{t .Lang "uploading"}}" data-failed="{{t .Lang "upload_failed"}}"></span>
 </div>
 <input type="file" id="img-file" accept="image/jpeg,image/png,image/gif,image/webp,image/svg+xml" hidden>
 <p class="hint">{{t .Lang "img_hint"}}</p>

@@ -90,7 +90,7 @@ func (a *App) handleRSS(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, p := range posts {
 		v := p.text(lang)
-		h, err := a.md.render(v.Body)
+		h, err := a.md.renderIn(v.Body, v.Lang)
 		if err != nil {
 			log.Printf("rss render %s: %v", p.Slug, err)
 			continue

@@ -296,6 +296,8 @@ func (h *headingIDs) Put(value []byte) { h.seen[string(value)] = true }
 // to the blog get width, height and a srcset of their resized copies.
 type imageRenderer struct {
 	lookup func(key string) (Image, bool)
+	// lang is the text's language, for the zoom link's name (open_image).
+	lang string
 }
 
 func (r *imageRenderer) RegisterFuncs(reg renderer.NodeRendererFuncRegisterer) {
@@ -325,7 +327,10 @@ func srcset(im Image) string {
 // writeImg writes an image. An uploaded one, whose size is known, is
 // wrapped in a link to its full copy that the gallery on post pages opens
 // (static/gallery.js); zoom is false where the image is already a link.
-func (r *imageRenderer) writeImg(w util.BufWriter, src, alt, title, sizes string, zoom bool) {
+// The link takes its name from the alt text; without one, from the
+// picture's title or caption, else "Open image" in the text's language,
+// so a screen reader never meets a link with no name.
+func (r *imageRenderer) writeImg(w util.BufWriter, src, alt, title, caption, sizes string, zoom bool) {
 	esc := html.EscapeString
 	var im Image
 	known := false
@@ -339,6 +344,15 @@ func (r *imageRenderer) writeImg(w util.BufWriter, src, alt, title, sizes string
 		fmt.Fprintf(w, `<a class="zoom" href="%s" data-pswp-width="%d" data-pswp-height="%d"`, esc(src), im.Width, im.Height)
 		if len(im.Widths) > 1 {
 			fmt.Fprintf(w, ` data-pswp-srcset="%s"`, esc(srcset(im)))
+		}
+		if strings.TrimSpace(alt) == "" {
+			label := t(r.lang, "open_image")
+			if s := strings.TrimSpace(title); s != "" {
+				label = s
+			} else if s := strings.TrimSpace(caption); s != "" {
+				label = s
+			}
+			fmt.Fprintf(w, ` aria-label="%s"`, esc(label))
 		}
 		w.WriteString(">")
 	}
@@ -374,7 +388,7 @@ func (r *imageRenderer) renderFigure(w util.BufWriter, src []byte, node ast.Node
 	}
 	n := node.(*figureNode)
 	fmt.Fprintf(w, "<figure class=\"fig fig-%s\">", n.align)
-	r.writeImg(w, n.src, n.alt, "", imageSizes[n.align], true)
+	r.writeImg(w, n.src, n.alt, "", n.caption, imageSizes[n.align], true)
 	if n.caption != "" {
 		fmt.Fprintf(w, "<figcaption>%s</figcaption>", html.EscapeString(n.caption))
 	}
@@ -493,7 +507,7 @@ func (r *imageRenderer) renderGallery(w util.BufWriter, src []byte, node ast.Nod
 			}
 			vw := min(100, int(math.Ceil(float64(ratios[x])*2.2)))
 			fmt.Fprintf(w, `<div class="gi gr-%d">`, ratios[x])
-			r.writeImg(w, it.src, it.alt, it.title, fmt.Sprintf("(min-width: 760px) %dpx, %dvw", px, vw), true)
+			r.writeImg(w, it.src, it.alt, it.title, "", fmt.Sprintf("(min-width: 760px) %dpx, %dvw", px, vw), true)
 			w.WriteString("</div>")
 		}
 		w.WriteString("</div>")
@@ -518,7 +532,7 @@ func (r *imageRenderer) renderEmbed(w util.BufWriter, src []byte, node ast.Node,
 		return ast.WalkSkipChildren, nil
 	}
 	id := n.video
-	fmt.Fprintf(w, `<div class="embed"><iframe src="https://www.youtube-nocookie.com/embed/%s" title="YouTube video" allow="accelerometer; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe></div>`+"\n", id)
+	fmt.Fprintf(w, `<div class="embed"><iframe src="https://www.youtube-nocookie.com/embed/%s" title="YouTube video" allow="accelerometer; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen loading="lazy"></iframe></div>`+"\n", id)
 	return ast.WalkSkipChildren, nil
 }
 
@@ -528,12 +542,14 @@ func (r *imageRenderer) renderImage(w util.BufWriter, src []byte, node ast.Node,
 	}
 	n := node.(*ast.Image)
 	s, _ := splitAlign(string(n.Destination))
-	r.writeImg(w, s, nodeText(n, src), string(n.Title), imageSizes["center"], !inLink(n))
+	r.writeImg(w, s, nodeText(n, src), string(n.Title), "", imageSizes["center"], !inLink(n))
 	return ast.WalkSkipChildren, nil
 }
 
+// markdown renders the dialect, with one renderer per language: the
+// names it gives links (writeImg) are in the text's language.
 type markdown struct {
-	md goldmark.Markdown
+	md map[string]goldmark.Markdown
 }
 
 // externalURL reports whether u is a web address on another site than
@@ -576,27 +592,33 @@ func (t linkTargets) Transform(doc *ast.Document, reader text.Reader, pc parser.
 // newMarkdown makes the renderer; host is the blog's own, whose absolute
 // links stay in the tab.
 func newMarkdown(lookup func(key string) (Image, bool), host string) *markdown {
-	md := goldmark.New(
-		goldmark.WithExtensions(extension.GFM, extension.Footnote, dialectExtras{}),
-		goldmark.WithParserOptions(
-			parser.WithAttribute(),
-			parser.WithAutoHeadingID(),
-			parser.WithASTTransformers(util.Prioritized(blockTransformer{}, 100), util.Prioritized(linkTargets{host: host}, 300)),
-		),
-		goldmark.WithRendererOptions(
-			gmhtml.WithUnsafe(),
-			renderer.WithNodeRenderers(util.Prioritized(&imageRenderer{lookup: lookup}, 100)),
-		),
-	)
-	return &markdown{md: md}
+	m := &markdown{md: map[string]goldmark.Markdown{}}
+	for _, lang := range []string{"en", "ru"} {
+		m.md[lang] = goldmark.New(
+			goldmark.WithExtensions(extension.GFM, extension.Footnote, dialectExtras{}),
+			goldmark.WithParserOptions(
+				parser.WithAttribute(),
+				parser.WithAutoHeadingID(),
+				parser.WithASTTransformers(util.Prioritized(blockTransformer{}, 100), util.Prioritized(linkTargets{host: host}, 300)),
+			),
+			goldmark.WithRendererOptions(
+				gmhtml.WithUnsafe(),
+				renderer.WithNodeRenderers(util.Prioritized(&imageRenderer{lookup: lookup, lang: lang}, 100)),
+			),
+		)
+	}
+	return m
 }
 
-// render converts Markdown to HTML. It must not be called under the store
-// lock: image lookups take it.
-func (m *markdown) render(body string) (string, error) {
+// render converts English Markdown to HTML (renderIn).
+func (m *markdown) render(body string) (string, error) { return m.renderIn(body, "en") }
+
+// renderIn converts Markdown in lang to HTML. It must not be called under
+// the store lock: image lookups take it.
+func (m *markdown) renderIn(body, lang string) (string, error) {
 	var buf bytes.Buffer
 	ctx := parser.NewContext(parser.WithIDs(&headingIDs{seen: map[string]bool{}}))
-	if err := m.md.Convert([]byte(body), &buf, parser.WithContext(ctx)); err != nil {
+	if err := m.md[normLang(lang)].Convert([]byte(body), &buf, parser.WithContext(ctx)); err != nil {
 		return "", err
 	}
 	return buf.String(), nil

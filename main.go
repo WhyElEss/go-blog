@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -16,6 +17,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	// Time zones built in, so the image needs no tzdata package (TZ=).
+	_ "time/tzdata"
 )
 
 var version = "dev"
@@ -64,7 +67,6 @@ func main() {
 	}
 
 	srv := &http.Server{
-		Addr:              cfg.Listen,
 		Handler:           app.routes(),
 		ReadHeaderTimeout: 10 * time.Second,
 		// Uploads of large photos over a slow uplink.
@@ -72,21 +74,54 @@ func main() {
 		WriteTimeout: 5 * time.Minute,
 		IdleTimeout:  120 * time.Second,
 	}
+	ln, err := net.Listen("tcp", cfg.Listen)
+	if err != nil {
+		log.Fatal(err)
+	}
+	if cfg.BaseURL == "" {
+		log.Print("BASE_URL is not set: absolute links take the host from each request")
+	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	go app.runSender(ctx)
-	go func() {
-		<-ctx.Done()
-		sctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		srv.Shutdown(sctx)
-	}()
-
+	// The sync and the standby check read this line: keep its form.
 	log.Printf("blog %s listening on %s, data in %s", version, cfg.Listen, cfg.DataDir)
-	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+	// Docker waits 10 s after SIGTERM before it kills the process.
+	if err := app.serve(ctx, srv, ln, 8*time.Second); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		log.Fatal(err)
 	}
+	log.Print("stopped")
+}
+
+// serve answers on ln until ctx ends, then shuts down: it returns once the
+// requests in progress have finished (or grace has passed), the Bluesky
+// timer has stopped and no announcement is half sent. Returning earlier
+// would let the process exit in the middle of a save or right after a
+// post went out to Bluesky but before the blog recorded it
+// (net/http: "Make sure the program doesn't exit and waits instead for
+// Shutdown to return").
+func (a *App) serve(ctx context.Context, srv *http.Server, ln net.Listener, grace time.Duration) error {
+	sender := make(chan struct{})
+	go func() {
+		a.runSender(ctx)
+		close(sender)
+	}()
+	served := make(chan error, 1)
+	go func() { served <- srv.Serve(ln) }()
+	select {
+	case err := <-served:
+		return err
+	case <-ctx.Done():
+	}
+	sctx, cancel := context.WithTimeout(context.Background(), grace)
+	defer cancel()
+	err := srv.Shutdown(sctx)
+	<-served
+	<-sender
+	// An announcement started by a request or the timer finishes first.
+	a.sendMu.Lock()
+	a.sendMu.Unlock()
+	return err
 }
 
 // runHashpw reads a password from stdin and prints the ADMIN_PASSWORD_HASH line.

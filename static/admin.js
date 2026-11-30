@@ -110,6 +110,7 @@
       const on = tab.dataset.tab === lang;
       tab.classList.toggle("on", on);
       tab.setAttribute("aria-selected", on);
+      tab.tabIndex = on ? 0 : -1;
     });
     $$("[data-pane]").forEach((el) => (el.hidden = el.dataset.pane !== lang));
     body = bodies.find((b) => b.dataset.pane === lang);
@@ -117,6 +118,18 @@
     refresh();
   }
   tabs.forEach((tab) => tab.addEventListener("click", () => showTab(tab.dataset.tab)));
+  // Arrow keys, Home and End move between the tabs (WAI-ARIA APG, Tabs):
+  // one tab stop for the list, the chosen tab shown at once.
+  tabs.forEach((tab, i) =>
+    tab.addEventListener("keydown", (e) => {
+      const to = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: tabs.length - 1 }[e.key];
+      if (to === undefined) return;
+      e.preventDefault();
+      const next = tabs[(to + tabs.length) % tabs.length];
+      showTab(next.dataset.tab);
+      next.focus();
+    })
+  );
   form.addEventListener("input", markEmpty);
   markEmpty();
 
@@ -138,6 +151,7 @@
     const my = ++seq;
     const fd = new FormData();
     fd.append("body", body.value);
+    fd.append("lang", body.lang);
     try {
       const res = await fetch("/admin/preview", { method: "POST", body: fd, credentials: "same-origin" });
       if (res.ok && my === seq) preview.innerHTML = await res.text();
@@ -340,12 +354,24 @@
     const items = $$("li", tagMenu);
     let active = -1;
     const shown = () => items.filter((li) => !li.hidden);
+    // The active option is the field's aria-activedescendant, so screen
+    // readers follow it while the focus stays in the field (WAI-ARIA APG,
+    // Combobox).
+    const clearActive = () => {
+      items.forEach((li) => {
+        li.classList.remove("on");
+        li.setAttribute("aria-selected", "false");
+      });
+      tagInput.removeAttribute("aria-activedescendant");
+    };
     const setActive = (i) => {
       const list = shown();
       active = list.length ? (i + list.length) % list.length : -1;
-      items.forEach((li) => li.classList.remove("on"));
+      clearActive();
       if (active >= 0) {
         list[active].classList.add("on");
+        list[active].setAttribute("aria-selected", "true");
+        tagInput.setAttribute("aria-activedescendant", list[active].id);
         list[active].scrollIntoView({ block: "nearest" });
       }
     };
@@ -353,6 +379,7 @@
       tagMenu.hidden = true;
       tagInput.setAttribute("aria-expanded", "false");
       active = -1;
+      clearActive();
     };
     const open = () => {
       const parts = tagInput.value.split(",");
@@ -366,7 +393,7 @@
       tagMenu.hidden = !any;
       tagInput.setAttribute("aria-expanded", String(any));
       active = -1;
-      items.forEach((li) => li.classList.remove("on"));
+      clearActive();
     };
     const pick = (li) => {
       const parts = tagInput.value.split(",");

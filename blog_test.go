@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"encoding/xml"
 	"fmt"
@@ -855,10 +856,15 @@ func TestPostNeighbours(t *testing.T) {
 
 // fakeBluesky answers the three XRPC calls the blog makes and records them.
 type fakeBluesky struct {
-	srv     *httptest.Server
-	fail    bool
-	records []map[string]any
-	blobs   []string // content types
+	srv  *httptest.Server
+	fail bool // sign-in refused (401), not retried
+	down bool // sign-in answers 502, retried
+	// lose stores the next record but answers 502, as when Bluesky made
+	// the post and the answer did not arrive.
+	lose     bool
+	sessions int
+	records  []map[string]any
+	blobs    []string // content types
 }
 
 func newFakeBluesky(t *testing.T) *fakeBluesky {
@@ -869,6 +875,11 @@ func newFakeBluesky(t *testing.T) *fakeBluesky {
 		case "/xrpc/com.atproto.server.createSession":
 			var in map[string]string
 			json.NewDecoder(r.Body).Decode(&in)
+			f.sessions++
+			if f.down {
+				w.WriteHeader(http.StatusBadGateway)
+				return
+			}
 			if f.fail || in["identifier"] != "blog.example.com" || in["password"] != "app-pass" {
 				w.WriteHeader(http.StatusUnauthorized)
 				w.Write([]byte(`{"error":"AuthenticationRequired","message":"Invalid identifier or password"}`))
@@ -886,7 +897,25 @@ func newFakeBluesky(t *testing.T) *fakeBluesky {
 			var in map[string]any
 			json.NewDecoder(r.Body).Decode(&in)
 			f.records = append(f.records, in)
+			if f.lose {
+				f.lose = false
+				w.WriteHeader(http.StatusBadGateway)
+				return
+			}
 			w.Write([]byte(`{"uri":"at://did:plc:test/app.bsky.feed.post/3abc","cid":"bafyrei"}`))
+		case "/xrpc/com.atproto.repo.listRecords":
+			q := r.URL.Query()
+			if r.Method != "GET" || q.Get("repo") != "did:plc:test" || q.Get("collection") != "app.bsky.feed.post" {
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			// Newest first, as the PDS lists them, with one unrelated post.
+			var out []map[string]any
+			for i := len(f.records) - 1; i >= 0; i-- {
+				out = append(out, map[string]any{"uri": fmt.Sprintf("at://did:plc:test/app.bsky.feed.post/3r%d", i), "value": f.records[i]["record"]})
+			}
+			out = append(out, map[string]any{"uri": "at://did:plc:test/app.bsky.feed.post/3zzz", "value": map[string]any{"text": "hello", "createdAt": "2026-01-01T00:00:00Z"}})
+			json.NewEncoder(w).Encode(map[string]any{"records": out})
 		default:
 			http.NotFound(w, r)
 		}
@@ -948,7 +977,7 @@ func TestBlueskySyndication(t *testing.T) {
 	}
 	// Saving again never sends twice, even with the box.
 	post("/admin/posts/"+p.ID, url.Values{"title_en": {"Loud"}, "body_en": {"fixed"}, "slug": {"loud"}, "bluesky": {"1"}})
-	a.sendDue()
+	a.sendDue(context.Background())
 	if len(fake.records) != 1 {
 		t.Fatalf("sent twice: %d", len(fake.records))
 	}
@@ -965,12 +994,12 @@ func TestBlueskySyndication(t *testing.T) {
 	future := time.Now().Add(2 * time.Hour)
 	post("/admin/posts", url.Values{"title_en": {"Soon"}, "body_en": {"x"}, "bluesky": {"1"}, "action": {"publish"},
 		"published_at": {future.Format("2006-01-02T15:04")}})
-	a.sendDue()
+	a.sendDue(context.Background())
 	if len(fake.records) != 1 {
 		t.Fatalf("draft or scheduled post sent early: %d", len(fake.records))
 	}
 	a.now = func() time.Time { return future.Add(time.Minute) }
-	a.sendDue()
+	a.sendDue(context.Background())
 	if len(fake.records) != 2 || get("soon").Bluesky == nil {
 		t.Fatalf("scheduled post not sent when due: %d", len(fake.records))
 	}
@@ -983,7 +1012,7 @@ func TestBlueskySyndication(t *testing.T) {
 		t.Fatalf("failure: %s %q", rec.Header().Get("Location"), get("broken").BlueskyError)
 	}
 	fake.fail = false
-	a.sendDue()
+	a.sendDue(context.Background())
 	if len(fake.records) != 2 {
 		t.Fatal("the timer retried a failed post")
 	}
@@ -1296,7 +1325,7 @@ func TestTagAdmin(t *testing.T) {
 	req = httptest.NewRequest("GET", "/admin/posts/1", nil)
 	req.AddCookie(adminCookieFor(a))
 	b := do(t, a, req).Body.String()
-	if !strings.Contains(b, `<li role="option" data-tag="Canada">Canada</li>`) {
+	if !strings.Contains(b, `<li role="option" id="tag-opt-0" aria-selected="false" data-tag="Canada">Canada</li>`) {
 		t.Error("editor has no tag menu")
 	}
 	// Prompt texts stay plain: html/template escapes attributes named *url*
@@ -1384,7 +1413,7 @@ func TestPostGallery(t *testing.T) {
 	})
 	b := do(t, a, httptest.NewRequest("GET", "/with/", nil)).Body.String()
 	for _, want := range []string{
-		`<a class="zoom" href="/img/2026/10/c.jpg" data-pswp-width="1400" data-pswp-height="700" data-pswp-srcset="/img/2026/10/c-w600.jpg 600w, /img/2026/10/c-w1000.jpg 1000w, /img/2026/10/c.jpg 1400w"><img`,
+		`<a class="zoom" href="/img/2026/10/c.jpg" data-pswp-width="1400" data-pswp-height="700" data-pswp-srcset="/img/2026/10/c-w600.jpg 600w, /img/2026/10/c-w1000.jpg 1000w, /img/2026/10/c.jpg 1400w" aria-label="Open image"><img`,
 		`<script type="module" src="/static/gallery.js?v=`,
 		`/static/photoswipe/photoswipe.css?v=`,
 	} {
@@ -2102,7 +2131,7 @@ func TestHeaderButtons(t *testing.T) {
 		`<script src="/static/theme.js?v=` + version + `"></script>`,
 		`<img class="logo logo-light" src="/static/logo-light.svg?v=` + version + `"`,
 		`<img class="logo logo-dark" src="/static/logo-dark.svg?v=` + version + `"`,
-		`<a class="head-btn" href="/lang/ru?next=%2f" hreflang="ru" lang="ru" title="Русский" aria-label="Русский">RU</a>`,
+		`<a class="head-btn" href="/lang/ru?next=%2f" rel="nofollow" hreflang="ru" lang="ru" title="Русский" aria-label="Русский">RU</a>`,
 		`id="theme-btn" data-auto="Theme: follows the system" data-light="Theme: light" data-dark="Theme: dark"`,
 	} {
 		if !strings.Contains(en, want) {
@@ -2113,7 +2142,7 @@ func TestHeaderButtons(t *testing.T) {
 		t.Error("the English page offers English")
 	}
 	for _, want := range []string{
-		`<a class="head-btn" href="/lang/en?next=%2f" hreflang="en" lang="en" title="English" aria-label="English">EN</a>`,
+		`<a class="head-btn" href="/lang/en?next=%2f" rel="nofollow" hreflang="en" lang="en" title="English" aria-label="English">EN</a>`,
 		`data-auto="Тема: как в системе"`,
 	} {
 		if !strings.Contains(ru, want) {

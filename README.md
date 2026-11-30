@@ -65,7 +65,12 @@ renders a page in a few milliseconds.
   becomes Apple's player.
 - **Bluesky**: a box in the editor posts a link card for the post (cover,
   title, excerpt) once it is published, scheduled posts included. Signs in
-  with an app password; a post is never sent twice.
+  with an app password; a post is never sent twice: before posting, the
+  blog looks for a post of its own that already carries the card. When
+  Bluesky is unreachable or answers with a server error, it tries again by
+  itself, seven times over about eight hours, and the editor shows when;
+  other failures (a wrong app password) wait for the post to be saved
+  again.
 - **Comments elsewhere**: under every post, links to the author's Bluesky,
   Mastodon and X profiles (set in the settings; empty ones left out) and to
   the RSS feed, with the real brand marks from Simple Icons, inline.
@@ -76,7 +81,8 @@ renders a page in a few milliseconds.
   own sheet. No scripts or trackers from the networks: nothing is sent
   anywhere until the reader clicks.
 - **Posts and pages**: drafts, scheduled publication, tags with their own
-  pages, standalone pages (About, Contact) outside the feed.
+  pages, standalone pages (About, Contact) outside the feed. Changing the
+  URL of a published post redirects the old one to it.
 - **Two languages, one URL**: a post can have both an English and a Russian
   version. Readers get the one their browser asks for, can switch with the
   RU/EN buttons, and see the original when there is no translation.
@@ -232,7 +238,7 @@ To update: set `BLOG_TAG` in `.env` to the new commit, then
 | `ADMIN_PASSWORD_HASH` | Required: the first password. Made by `blog hashpw`. |
 | `ADMIN_USER` | The first user name, `admin` by default. |
 | `ADMIN_UI` | `off` leaves out `/admin/` (404) and the password, for a standby copy of another install. |
-| `BASE_URL` | Public origin, e.g. `https://blog.example.com`: absolute links in RSS and link previews. |
+| `BASE_URL` | Public origin, e.g. `https://blog.example.com`: absolute links in RSS, link previews, the canonical links, robots.txt and the sitemap. Set it on any public install; without it the request's host name stands in. |
 | `HOST_PORT` | Host port, 8096 by default. |
 | `TZ` | Time zone for publication dates, e.g. `America/Toronto`. |
 | `TRUST_PROXY_HEADERS` | `true` behind Cloudflare: the login rate limit reads `CF-Connecting-IP`. |
@@ -306,6 +312,12 @@ already exists are skipped, so the import can be run again.
 
 ## Development
 
-Go 1.26. `go test ./...` covers the Markdown dialect, the image pipeline
+Go 1.27. `go test ./...` covers the Markdown dialect, the image pipeline
 (resizing, EXIF orientation, SVG), the admin flow and the feed. CI runs
-gofmt, vet, the tests with the race detector and an arm64 build.
+gofmt, vet, the tests with the race detector, an arm64 build and
+`govulncheck`. The image is Alpine 3.24 with the binary, which carries its
+own time zones (`TZ=` needs no tzdata); it is cross-compiled for arm64
+and amd64, nothing in it runs under emulation.
+
+On `docker stop` the blog finishes the requests in progress and any
+Bluesky announcement under way before it exits.

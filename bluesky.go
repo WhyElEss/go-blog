@@ -9,6 +9,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"net/url"
 	"os"
 	"path"
 	"path/filepath"
@@ -67,7 +68,8 @@ func (e *xrpcError) Error() string {
 	return fmt.Sprintf("%s (HTTP %d)", e.Code, e.Status)
 }
 
-// call sends one XRPC request; body is JSON unless contentType is set.
+// call sends one XRPC procedure (POST); body is JSON unless contentType
+// is set.
 func (b *bluesky) call(ctx context.Context, method, token string, body any, contentType string, out any) error {
 	var rd io.Reader
 	if raw, ok := body.([]byte); ok {
@@ -86,6 +88,19 @@ func (b *bluesky) call(ctx context.Context, method, token string, body any, cont
 	if contentType != "" {
 		req.Header.Set("Content-Type", contentType)
 	}
+	return b.send(req, method, token, out)
+}
+
+// query sends one XRPC query (GET).
+func (b *bluesky) query(ctx context.Context, method, token string, params url.Values, out any) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, b.service+"/xrpc/"+method+"?"+params.Encode(), nil)
+	if err != nil {
+		return err
+	}
+	return b.send(req, method, token, out)
+}
+
+func (b *bluesky) send(req *http.Request, method, token string, out any) error {
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
@@ -94,7 +109,7 @@ func (b *bluesky) call(ctx context.Context, method, token string, body any, cont
 		return err
 	}
 	defer resp.Body.Close()
-	data, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	data, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 	if err != nil {
 		return err
 	}
@@ -112,12 +127,68 @@ func (b *bluesky) call(ctx context.Context, method, token string, body any, cont
 	return nil
 }
 
+// blueskyLookback is how many of the account's newest posts are searched
+// for one that already carries the card (findPost). The account is the
+// author's own, with replies and other posts between the blog's.
+const blueskyLookback = 100
+
+// findPost returns the account's post whose link card points at uri, if
+// it is among the newest blueskyLookback posts. A post can be out with
+// the blog not knowing: Bluesky created it but the answer was lost, or the
+// blog stopped before recording it. Looking first makes a retry safe.
+func (b *bluesky) findPost(ctx context.Context, token, did, uri string) (*Syndication, error) {
+	var list struct {
+		Records []struct {
+			URI   string `json:"uri"`
+			Value struct {
+				CreatedAt string `json:"createdAt"`
+				Embed     struct {
+					Type     string `json:"$type"`
+					External struct {
+						URI string `json:"uri"`
+					} `json:"external"`
+				} `json:"embed"`
+			} `json:"value"`
+		} `json:"records"`
+	}
+	params := url.Values{"repo": {did}, "collection": {"app.bsky.feed.post"}, "limit": {fmt.Sprint(blueskyLookback)}}
+	if err := b.query(ctx, "com.atproto.repo.listRecords", token, params, &list); err != nil {
+		return nil, err
+	}
+	for _, r := range list.Records {
+		if r.Value.Embed.Type == "app.bsky.embed.external" && r.Value.Embed.External.URI == uri {
+			s := syndication(did, r.URI)
+			s.SentAt, _ = time.Parse(time.RFC3339, r.Value.CreatedAt)
+			return &s, nil
+		}
+	}
+	return nil, nil
+}
+
+// syndication names a post by its at:// URI and its bsky.app address.
+func syndication(did, uri string) Syndication {
+	s := Syndication{URI: uri}
+	if i := strings.LastIndex(uri, "/"); i >= 0 {
+		s.URL = "https://bsky.app/profile/" + did + "/post/" + uri[i+1:]
+	}
+	return s
+}
+
 // post signs in and creates a post with a link card. It answers with the
 // post's at:// URI and its bsky.app URL.
 func (b *bluesky) post(ctx context.Context, c blueskyCard, now time.Time) (Syndication, error) {
 	var session struct{ AccessJwt, Did, Handle string }
 	if err := b.call(ctx, "com.atproto.server.createSession", "", map[string]string{"identifier": b.handle, "password": b.password}, "", &session); err != nil {
 		return Syndication{}, err
+	}
+	if s, err := b.findPost(ctx, session.AccessJwt, session.Did, c.URL); err != nil {
+		return Syndication{}, err
+	} else if s != nil {
+		log.Printf("bluesky: %s is already on the account, %s", c.URL, s.URL)
+		if s.SentAt.IsZero() {
+			s.SentAt = now
+		}
+		return *s, nil
 	}
 	external := map[string]any{"uri": c.URL, "title": c.Title, "description": c.Description}
 	if c.Thumb != nil {
@@ -142,10 +213,8 @@ func (b *bluesky) post(ctx context.Context, c blueskyCard, now time.Time) (Syndi
 	if err != nil {
 		return Syndication{}, err
 	}
-	s := Syndication{URI: created.URI, SentAt: now}
-	if i := strings.LastIndex(created.URI, "/"); i >= 0 {
-		s.URL = "https://bsky.app/profile/" + session.Did + "/post/" + created.URI[i+1:]
-	}
+	s := syndication(session.Did, created.URI)
+	s.SentAt = now
 	return s, nil
 }
 
@@ -192,6 +261,33 @@ func (a *App) coverThumb(p *Post) ([]byte, string) {
 
 var errBlueskyOff = errors.New("Bluesky is not set up")
 
+// blueskyRetries are the waits before each automatic new try after a
+// failure that may pass by itself: no network, a 5xx or a 429 from the
+// server. Seven tries over about eight hours, each with one sign-in,
+// far inside createSession's limit of 30 per 5 minutes and 300 a day per
+// account (docs.bsky.app, "Rate Limits"). Other failures (a wrong app
+// password, a rejected record) wait for the admin to save the post again.
+var blueskyRetries = []time.Duration{time.Minute, 5 * time.Minute, 15 * time.Minute, 30 * time.Minute, time.Hour, 2 * time.Hour, 4 * time.Hour}
+
+// transient reports whether a failed send is worth trying again.
+func transient(err error) bool {
+	var xe *xrpcError
+	if errors.As(err, &xe) {
+		return xe.Status >= 500 || xe.Status == http.StatusTooManyRequests
+	}
+	return !errors.Is(err, errBlueskyOff)
+}
+
+// blueskyDue reports whether the post's link should go out now: it asks
+// for one, has none, is live, and has not failed, or failed in a way that
+// is retried and its next try has come.
+func (p *Post) blueskyDue(now time.Time) bool {
+	if !p.SendBluesky || p.Bluesky != nil || !p.live(now) {
+		return false
+	}
+	return p.BlueskyError == "" || (!p.BlueskyRetryAt.IsZero() && !now.Before(p.BlueskyRetryAt))
+}
+
 // sendBluesky posts the link once, if the post asks for it and visitors
 // can see it. The result or the error is recorded on the post.
 func (a *App) sendBluesky(id string) error {
@@ -225,10 +321,14 @@ func (a *App) sendBluesky(id string) error {
 			return errNoChange
 		}
 		if err != nil {
-			q.BlueskyError = err.Error()
+			q.BlueskyError, q.BlueskyRetryAt = err.Error(), time.Time{}
+			if transient(err) && q.BlueskyTries < len(blueskyRetries) {
+				q.BlueskyRetryAt = now.Add(blueskyRetries[q.BlueskyTries])
+				q.BlueskyTries++
+			}
 			return nil
 		}
-		q.Bluesky, q.BlueskyError = &s, ""
+		q.Bluesky, q.BlueskyError, q.BlueskyTries, q.BlueskyRetryAt = &s, "", 0, time.Time{}
 		return nil
 	})
 	if uerr != nil {
@@ -238,9 +338,11 @@ func (a *App) sendBluesky(id string) error {
 }
 
 // sendDue sends the posts that asked for Bluesky and have gone live since,
-// scheduled ones included. A post whose last try failed waits for the
-// admin to save it again, so a broken setup does not retry every minute.
-func (a *App) sendDue() {
+// scheduled ones included, and the failed ones whose next try has come
+// (blueskyRetries). Other failures wait for the admin to save the post
+// again, so a broken setup does not retry every minute. It stops between
+// posts once ctx ends.
+func (a *App) sendDue(ctx context.Context) {
 	if a.bsky == nil {
 		return
 	}
@@ -248,12 +350,15 @@ func (a *App) sendDue() {
 	var ids []string
 	a.store.view(func(d *Data) {
 		for _, p := range d.Posts {
-			if p.SendBluesky && p.Bluesky == nil && p.BlueskyError == "" && p.live(now) {
+			if p.blueskyDue(now) {
 				ids = append(ids, p.ID)
 			}
 		}
 	})
 	for _, id := range ids {
+		if ctx.Err() != nil {
+			return
+		}
 		a.sendBluesky(id)
 	}
 }
@@ -270,7 +375,7 @@ func (a *App) runSender(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			a.sendDue()
+			a.sendDue(ctx)
 		}
 	}
 }

@@ -11,11 +11,11 @@
     </div>
   </div>
 
-  <div class="tabs" role="tablist">
-    {{range $i, $tab := .Tabs}}<button type="button" role="tab" data-tab="{{.Lang}}" aria-selected="{{if eq $i 0}}true{{else}}false{{end}}"{{if eq $i 0}} class="on"{{end}}>{{.Name}}</button>{{end}}
+  <div class="tabs" role="tablist" aria-label="{{t .Lang "lang_tabs"}}">
+    {{range $i, $tab := .Tabs}}<button type="button" role="tab" id="tab-{{.Lang}}" data-tab="{{.Lang}}" aria-controls="title-{{.Lang}} body-{{.Lang}} excerpt-{{.Lang}}" aria-selected="{{if eq $i 0}}true{{else}}false{{end}}" tabindex="{{if eq $i 0}}0{{else}}-1{{end}}"{{if eq $i 0}} class="on"{{end}}>{{.Name}}</button>{{end}}
   </div>
   {{range $i, $tab := .Tabs}}
-  <input class="title-input" name="title_{{.Lang}}" value="{{.Title}}" placeholder="{{t $.Lang "title"}} · {{.Name}}" lang="{{.Lang}}" data-pane="{{.Lang}}"{{if ne $i 0}} hidden{{end}}>
+  <input class="title-input" id="title-{{.Lang}}" name="title_{{.Lang}}" value="{{.Title}}" placeholder="{{t $.Lang "title"}} · {{.Name}}" aria-label="{{t $.Lang "title"}} · {{.Name}}" lang="{{.Lang}}" data-pane="{{.Lang}}"{{if ne $i 0}} hidden{{end}}>
   {{end}}
 
   <div class="toolbar" role="toolbar" data-link-ask="{{t .Lang "tb_url"}}" data-video-ask="{{t .Lang "tb_yt_url"}}" data-music-ask="{{t .Lang "tb_music_url"}}">
@@ -47,14 +47,14 @@
     <button type="button" data-gallery title="{{t .Lang "tb_gallery"}}" aria-label="{{t .Lang "tb_gallery"}}">{{t .Lang "tb_gallery_label"}}</button>
     <button type="button" data-md="youtube" title="{{t .Lang "tb_youtube"}}" aria-label="{{t .Lang "tb_youtube"}}">▶ YouTube</button>
     <button type="button" data-md="music" title="{{t .Lang "tb_music"}}" aria-label="{{t .Lang "tb_music"}}">♫ Apple Music</button>
-    <span class="status" id="upload-status" data-uploading="{{t .Lang "uploading"}}" data-failed="{{t .Lang "upload_failed"}}"></span>
+    <span class="status" id="upload-status" role="status" data-uploading="{{t .Lang "uploading"}}" data-failed="{{t .Lang "upload_failed"}}"></span>
   </div>
   <input type="file" id="img-file" accept="image/jpeg,image/png,image/gif,image/webp,image/svg+xml" hidden>
   <input type="file" id="gallery-files" accept="image/jpeg,image/png,image/gif,image/webp,image/svg+xml" multiple hidden>
 
   <div class="split">
     <div class="bodies">
-      {{range $i, $tab := .Tabs}}<textarea class="md" name="body_{{.Lang}}" spellcheck="true" lang="{{.Lang}}" placeholder="{{if eq $i 0}}{{t $.Lang "body"}}{{else}}{{t $.Lang "tab_empty"}}{{end}}" data-pane="{{.Lang}}"{{if ne $i 0}} hidden{{end}}>{{.Body}}</textarea>{{end}}
+      {{range $i, $tab := .Tabs}}<textarea class="md" id="body-{{.Lang}}" name="body_{{.Lang}}" aria-label="{{t $.Lang "body"}} · {{.Name}}" spellcheck="true" lang="{{.Lang}}" placeholder="{{if eq $i 0}}{{t $.Lang "body"}}{{else}}{{t $.Lang "tab_empty"}}{{end}}" data-pane="{{.Lang}}"{{if ne $i 0}} hidden{{end}}>{{.Body}}</textarea>{{end}}
     </div>
     <div class="preview-wrap">
       <div class="preview-label">{{t .Lang "preview"}}</div>
@@ -65,10 +65,10 @@
 
   <div class="fields">
     <label>{{t .Lang "slug"}}<input name="slug" value="{{.Post.Slug}}" placeholder="{{t .Lang "slug_hint"}}"></label>
-    <label>{{t .Lang "tags"}}<span class="tag-pick"><input name="tags" value="{{.TagsText}}" placeholder="{{t .Lang "tags_hint"}}" autocomplete="off"{{if .AllTags}} role="combobox" aria-expanded="false" aria-controls="tag-menu"{{end}}>{{if .AllTags}}<ul class="tag-menu" id="tag-menu" role="listbox" hidden>{{range .AllTags}}<li role="option" data-tag="{{.}}">{{.}}</li>{{end}}</ul>{{end}}</span></label>
+    <label>{{t .Lang "tags"}}<span class="tag-pick"><input name="tags" value="{{.TagsText}}" placeholder="{{t .Lang "tags_hint"}}" autocomplete="off"{{if .AllTags}} role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="tag-menu"{{end}}>{{if .AllTags}}<ul class="tag-menu" id="tag-menu" role="listbox" hidden>{{range $i, $tag := .AllTags}}<li role="option" id="tag-opt-{{$i}}" aria-selected="false" data-tag="{{$tag}}">{{$tag}}</li>{{end}}</ul>{{end}}</span></label>
     <label>{{t .Lang "published"}}<input type="datetime-local" name="published_at" value="{{.DateValue}}"><small>{{t .Lang "published_hint"}}</small></label>
     <label>{{t .Lang "lang"}}<select name="lang"><option value="en"{{if ne .Post.Lang "ru"}} selected{{end}}>English</option><option value="ru"{{if eq .Post.Lang "ru"}} selected{{end}}>Русский</option></select><small>{{t .Lang "lang_hint"}}</small></label>
-    {{range $i, $tab := .Tabs}}<label class="wide" data-pane="{{.Lang}}"{{if ne $i 0}} hidden{{end}}>{{t $.Lang "excerpt"}} · {{.Name}}<textarea name="excerpt_{{.Lang}}" rows="2" lang="{{.Lang}}">{{.Excerpt}}</textarea><small>{{t $.Lang "excerpt_hint"}}</small></label>{{end}}
+    {{range $i, $tab := .Tabs}}<label class="wide" id="excerpt-{{.Lang}}" data-pane="{{.Lang}}"{{if ne $i 0}} hidden{{end}}>{{t $.Lang "excerpt"}} · {{.Name}}<textarea name="excerpt_{{.Lang}}" rows="2" lang="{{.Lang}}">{{.Excerpt}}</textarea><small>{{t $.Lang "excerpt_hint"}}</small></label>{{end}}
     <div class="wide cover-field">
       <label>{{t .Lang "cover"}}<input name="cover" id="cover" value="{{.Post.Cover}}" placeholder="/img/…"></label>
       <button type="button" class="btn" data-cover-upload>{{t .Lang "upload"}}</button>
@@ -85,7 +85,7 @@
       {{if .BskySent}}<p>🦋 {{printf (t .Lang "bsky_done") .BskySent}}{{with .Post.Bluesky.URL}} <a href="{{.}}" target="_blank" rel="noopener">{{t $.Lang "bsky_open"}} ↗</a>{{end}}</p>
       {{else if .BskyOn}}<label class="check"><input type="checkbox" name="bluesky" value="1"{{if .Post.SendBluesky}} checked{{end}}> 🦋 {{t .Lang "bsky_send"}}</label>
         <small>{{if .Live}}{{t .Lang "bsky_now"}}{{else}}{{t .Lang "bsky_later"}}{{end}}</small>
-        {{with .Post.BlueskyError}}<p class="error">{{printf (t $.Lang "bsky_error") .}}</p>{{end}}
+        {{with .Post.BlueskyError}}<p class="error">{{printf (t $.Lang "bsky_error") .}}{{with $.BskyRetry}} {{printf (t $.Lang "bsky_retry") .}}{{end}}</p>{{end}}
       {{else}}<label class="check"><input type="checkbox" disabled> 🦋 {{t .Lang "bsky_send"}}</label><small>{{t .Lang "bsky_off"}}</small>{{end}}
     </div>
   </div>

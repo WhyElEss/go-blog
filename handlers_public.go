@@ -153,7 +153,7 @@ func (a *App) textExcerpt(v postText) string {
 	if v.Excerpt != "" {
 		return v.Excerpt
 	}
-	h, err := a.md.render(v.Body)
+	h, err := a.md.renderIn(v.Body, v.Lang)
 	if err != nil {
 		return ""
 	}
@@ -174,8 +174,9 @@ func (a *App) handleIndex(w http.ResponseWriter, r *http.Request) {
 	tag := r.PathValue("tag")
 	n := 1
 	if s := r.PathValue("n"); s != "" {
+		// One address per page: /page/2/, never /page/02/.
 		v, err := strconv.Atoi(s)
-		if err != nil || v < 2 {
+		if err != nil || v < 2 || s != strconv.Itoa(v) {
 			a.notFound(w, r)
 			return
 		}
@@ -320,7 +321,7 @@ func (a *App) handlePost(w http.ResponseWriter, r *http.Request, slug string) {
 	data.setLangURLs(r, p.Translation != nil)
 	lang := data.SiteLang
 	v := p.text(lang)
-	h, err := a.md.render(v.Body)
+	h, err := a.md.renderIn(v.Body, v.Lang)
 	if err != nil {
 		log.Printf("render %s: %v", p.Slug, err)
 		http.Error(w, "render error", http.StatusInternalServerError)
@@ -374,6 +375,8 @@ func (a *App) handlePost(w http.ResponseWriter, r *http.Request, slug string) {
 		if c.CoverSrcset != "" {
 			attrs += fmt.Sprintf(` data-pswp-srcset="%s"`, esc(c.CoverSrcset))
 		}
+		// The link's name: the cover has no alt text.
+		attrs += fmt.Sprintf(` aria-label="%s"`, esc(t(v.Lang, "open_image")))
 		data.CoverZoom = template.HTMLAttr(attrs)
 	}
 	data.Gallery = data.CoverZoom != "" || strings.Contains(string(data.HTML), `<a class="zoom"`)

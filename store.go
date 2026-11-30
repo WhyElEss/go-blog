@@ -45,6 +45,11 @@ type Post struct {
 	SendBluesky  bool         `json:"send_bluesky,omitempty"`
 	Bluesky      *Syndication `json:"bluesky,omitempty"`
 	BlueskyError string       `json:"bluesky_error,omitempty"`
+	// BlueskyTries counts the automatic new tries after failures that may
+	// pass (no network, 5xx); BlueskyRetryAt is the next one, zero when
+	// none is planned (bluesky.go, blueskyRetries).
+	BlueskyTries   int       `json:"bluesky_tries,omitempty"`
+	BlueskyRetryAt time.Time `json:"bluesky_retry_at,omitzero"`
 	// PublishedAt in the future keeps a non-draft post hidden until then.
 	PublishedAt time.Time `json:"published_at"`
 	CreatedAt   time.Time `json:"created_at"`
@@ -338,20 +343,50 @@ func (s *Store) view(fn func(d *Data)) {
 	fn(&s.data)
 }
 
-// update runs fn under the write lock and saves the file. fn must check
-// everything before mutating: an error leaves the data as fn left it,
-// unsaved. errNoChange skips the save without an error.
+// update runs fn under the write lock and saves the file. When fn fails
+// or the file cannot be written, the data goes back to what it was before
+// fn, so pages never show what the file does not hold (and a restart
+// would lose). errNoChange skips the save without an error.
 func (s *Store) update(fn func(d *Data) error) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err := fn(&s.data); err != nil {
-		if errors.Is(err, errNoChange) {
-			return nil
-		}
+	before, err := json.Marshal(s.data)
+	if err != nil {
 		return err
 	}
-	s.data.sortPosts()
-	return s.saveLocked()
+	err = fn(&s.data)
+	if err == nil {
+		s.data.sortPosts()
+		err = s.saveLocked()
+	}
+	if err == nil || errors.Is(err, errNoChange) {
+		return nil
+	}
+	var d Data
+	if uerr := json.Unmarshal(before, &d); uerr != nil {
+		return fmt.Errorf("%w (and the data could not be restored: %v)", err, uerr)
+	}
+	if d.Images == nil {
+		d.Images = map[string]*Image{}
+	}
+	s.data = d
+	return err
+}
+
+// renameSlug points a post's old address at its new one: a live post's
+// links are out there (Bluesky, feeds). Redirects that led to the old
+// address follow it; one from the new address goes, as a post has it now.
+func (d *Data) renameSlug(from, to string) {
+	if d.SlugRedirects == nil {
+		d.SlugRedirects = map[string]string{}
+	}
+	for k, v := range d.SlugRedirects {
+		if rest, ok := strings.CutPrefix(v, "/"+from+"/"); ok {
+			d.SlugRedirects[k] = "/" + to + "/" + rest
+		}
+	}
+	d.SlugRedirects[from] = "/" + to + "/"
+	delete(d.SlugRedirects, to)
 }
 
 // image returns a copy of the image record, for the Markdown renderer.
