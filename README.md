@@ -166,8 +166,8 @@ the blog stopped. The second one's URL then redirects to the first one's
 with `?lang=`:
 
 ```bash
-docker compose stop blog
-docker compose run --rm blog merge <slug> <translation-slug>
+docker compose stop go-blog
+docker compose run --rm go-blog merge <slug> <translation-slug>
 docker compose up -d
 ```
 
@@ -179,9 +179,9 @@ follows. The old URLs redirect to the new ones. `-n` only prints the
 plan.
 
 ```bash
-docker compose stop blog
-docker compose run --rm blog rename-images -n
-docker compose run --rm blog rename-images
+docker compose stop go-blog
+docker compose run --rm go-blog rename-images -n
+docker compose run --rm go-blog rename-images
 docker compose up -d
 ```
 
@@ -193,9 +193,9 @@ one, or to the full copy. GIF and SVG are left as they are. `-n` prints
 every image with its old and new size and changes nothing.
 
 ```bash
-docker compose stop blog
-docker compose run --rm blog recompress-images -n
-docker compose run --rm blog recompress-images
+docker compose stop go-blog
+docker compose run --rm go-blog recompress-images -n
+docker compose run --rm go-blog recompress-images
 docker compose up -d
 ```
 
@@ -206,7 +206,7 @@ files, so the blog may keep running. Copies no post needs any more are
 removed.
 
 ```bash
-docker compose run --rm blog make-cards
+docker compose run --rm go-blog make-cards
 ```
 
 ## Running it
@@ -216,20 +216,34 @@ The host needs only Docker. CI publishes every commit on `main` as
 and linux/amd64; `BLOG_TAG` in `.env` picks the version.
 
 ```bash
-mkdir ~/blog && cd ~/blog
+mkdir ~/go-blog && cd ~/go-blog
 curl -O https://raw.githubusercontent.com/WhyElEss/go-blog/main/docker-compose.yml
 curl -o .env https://raw.githubusercontent.com/WhyElEss/go-blog/main/.env.example
 docker compose pull
-docker compose run --rm -it blog hashpw   # paste the line into .env
+docker compose run --rm -it go-blog hashpw   # paste the line into .env
 docker compose up -d
 ```
 
-Then open `http://<host>:8096/admin/`. Data lives in the `blog_data` volume:
+Then open `http://<host>:8096/admin/`. Data lives in the `go-blog_data` volume:
 `blog.json` (posts, settings, image records), `session.key` and `images/`.
 
 To update: set `BLOG_TAG` in `.env` to the new commit, then
 `docker compose pull && docker compose up -d`. A local build still works:
-`docker build -t blog:local .`.
+`docker build -t go-blog:local .`.
+
+### Moving from the `blog` names
+
+Until December 2026 the compose project, container, volume and network were all called `blog`. They are `go-blog` now, and the data volume is `go-blog_data`. An install made with the old file keeps its posts in `blog_data`, which the new file does not use. Copy it once, with the old files still in place:
+
+```bash
+docker compose down                       # the old project, still named blog
+docker volume create go-blog_data
+docker run --rm -v blog_data:/from:ro -v go-blog_data:/to alpine cp -a /from/. /to/
+curl -O https://raw.githubusercontent.com/WhyElEss/go-blog/main/docker-compose.yml
+docker compose up -d
+```
+
+Keep `blog_data` until the blog is checked; `docker volume rm blog_data` afterwards.
 
 ### Configuration (`.env`)
 
@@ -259,9 +273,9 @@ ten newest archives. Run it from cron:
 Restore with the blog stopped:
 
 ```bash
-docker compose stop blog
-docker run --rm --user 0 -v blog_data:/data -v ~/blog-backups:/b:ro \
-  --entrypoint sh blog:local -c 'cd /data && tar -xzf /b/<archive> --strip-components=1 data/'
+docker compose stop go-blog
+docker run --rm --user 0 -v go-blog_data:/data -v ~/go-blog-backups:/b:ro \
+  --entrypoint sh go-blog:local -c 'cd /data && tar -xzf /b/<archive> --strip-components=1 data/'
 docker compose up -d
 ```
 
@@ -287,7 +301,7 @@ two-factor sign-in; that is kept in `auth.json` in the data volume and wins
 over `.env`. Locked out, for instance with the phone lost:
 
 ```bash
-docker exec blog rm /data/auth.json /data/session.key && docker restart blog
+docker exec go-blog rm /data/auth.json /data/session.key && docker restart go-blog
 ```
 
 brings back the `.env` account without the second factor and signs every
@@ -301,7 +315,7 @@ browser out.
    blog's data volume, with the blog stopped:
 
 ```bash
-docker compose stop blog
+docker compose stop go-blog
 docker compose run --rm -v "$PWD/import.json:/import.json:ro" \
   -v "$PWD/ghost-images:/ghost-images:ro" blog import /import.json /ghost-images
 docker compose up -d

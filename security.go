@@ -24,7 +24,7 @@ import (
 //
 // Locked out? On the Pi:
 //
-//	docker exec blog rm /data/auth.json /data/session.key && docker restart blog
+//	docker exec go-blog rm /data/auth.json /data/session.key && docker restart go-blog
 //
 // brings back the .env user and password, without the second factor, and
 // signs every browser out.

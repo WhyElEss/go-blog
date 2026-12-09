@@ -78,7 +78,7 @@ var messages = map[string][2]string{
 	"sec_others":       {"Другие устройства", "Other devices"},
 	"sec_others_hint":  {"Вход действует 30 дней. Смена логина, пароля или 2FA выводит из всех браузеров, кроме этого.", "A sign-in lasts 30 days. Changing the user name, password or 2FA signs out every browser but this one."},
 	"sec_others_btn":   {"Выйти на всех остальных устройствах", "Sign out everywhere else"},
-	"sec_recover":      {"Если потеряете телефон: на Pi выполните docker exec blog rm /data/auth.json /data/session.key && docker restart blog — вернутся логин и пароль из .env, без 2FA.", "Lost the phone? On the Pi run docker exec blog rm /data/auth.json /data/session.key && docker restart blog: the user name and password from .env come back, without 2FA."},
+	"sec_recover":      {"Если потеряете телефон: на Pi выполните docker exec go-blog rm /data/auth.json /data/session.key && docker restart go-blog — вернутся логин и пароль из .env, без 2FA.", "Lost the phone? On the Pi run docker exec go-blog rm /data/auth.json /data/session.key && docker restart go-blog: the user name and password from .env come back, without 2FA."},
 	"sec_saved":        {"Сохранено. Остальные устройства вышли.", "Saved. Other devices are signed out."},
 	"sec_totp_on":      {"Двухфакторная аутентификация включена. Остальные устройства вышли.", "Two-factor authentication is on. Other devices are signed out."},
 	"sec_totp_off":     {"Двухфакторная аутентификация выключена.", "Two-factor authentication is off."},

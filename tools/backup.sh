@@ -13,20 +13,20 @@
 #
 # .env and auth.json hold secrets, so the backup directory is kept at 700.
 #
-# Restore, with the blog stopped (docker compose stop blog):
-#   docker run --rm --user 0 -v blog_data:/data -v "$BACKUP_DIR:/b:ro" \
-#     --entrypoint sh "$(docker inspect --format '{{.Config.Image}}' blog)" \
+# Restore, with the blog stopped (docker compose stop go-blog):
+#   docker run --rm --user 0 -v go-blog_data:/data -v "$BACKUP_DIR:/b:ro" \
+#     --entrypoint sh "$(docker inspect --format '{{.Config.Image}}' go-blog)" \
 #     -c 'cd /data && tar -xzf /b/<archive> --strip-components=1 data/'
 set -euo pipefail
 
-BLOG_DIR="${BLOG_DIR:-$HOME/blog}"            # docker-compose.yml and .env
-BACKUP_DIR="${BACKUP_DIR:-$HOME/blog-backups}"
-VOLUME="${VOLUME:-blog_data}"
+BLOG_DIR="${BLOG_DIR:-$HOME/go-blog}"            # docker-compose.yml and .env
+BACKUP_DIR="${BACKUP_DIR:-$HOME/go-blog-backups}"
+VOLUME="${VOLUME:-go-blog_data}"
 DOCKER="${DOCKER:-/usr/bin/docker}"
 # Any image with tar will do; the blog's own is already on the host.
-IMAGE="${IMAGE:-$($DOCKER inspect --format '{{.Config.Image}}' blog)}"
+IMAGE="${IMAGE:-$($DOCKER inspect --format '{{.Config.Image}}' go-blog)}"
 KEEP="${KEEP:-10}"                             # newest archives kept
-LOG="${LOG:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/blog-backup.log}"
+LOG="${LOG:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/go-blog-backup.log}"
 
 exec >> "$LOG" 2>&1
 echo "=== $(date "+%Y-%m-%d %H:%M:%S") start ==="
@@ -34,7 +34,7 @@ echo "=== $(date "+%Y-%m-%d %H:%M:%S") start ==="
 mkdir -p "$BACKUP_DIR"
 chmod 700 "$BACKUP_DIR"
 
-NAME="blog_backup_$(date +%Y-%m-%d_%H-%M-%S).tar.gz"
+NAME="go-blog_backup_$(date +%Y-%m-%d_%H-%M-%S).tar.gz"
 TMP="$BACKUP_DIR/.$NAME.part"
 trap 'rm -f "$TMP"' EXIT
 
@@ -57,6 +57,6 @@ mv "$TMP" "$BACKUP_DIR/$NAME"
 echo "wrote $NAME ($(du -h "$BACKUP_DIR/$NAME" | cut -f1))"
 
 cd "$BACKUP_DIR"
-ls -1t blog_backup_*.tar.gz | tail -n +$((KEEP + 1)) | xargs -r rm --
+ls -1t go-blog_backup_*.tar.gz | tail -n +$((KEEP + 1)) | xargs -r rm --
 
 echo "=== $(date "+%Y-%m-%d %H:%M:%S") end ==="
