@@ -188,12 +188,30 @@ func (a *App) secure(h http.Handler) http.Handler {
 		hd.Set("Referrer-Policy", "strict-origin-when-cross-origin")
 		// Posts may show images from other sites and YouTube players.
 		hd.Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data: https:; frame-src https://www.youtube-nocookie.com https://www.youtube.com https://embed.music.apple.com; style-src 'self'; script-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
+		// A request under any host name but BASE_URL's (the standby's own
+		// hostname, the LAN address) must not be indexed as a second blog;
+		// its pages also carry the canonical link to BASE_URL.
+		if bh := a.baseHost(); bh != "" && !strings.EqualFold(r.Host, bh) {
+			hd.Set("X-Robots-Tag", "noindex")
+		}
 		if r.Method == http.MethodPost && !a.sameOrigin(r) {
 			http.Error(w, "cross-site request refused", http.StatusForbidden)
 			return
 		}
 		h.ServeHTTP(w, r)
 	})
+}
+
+// baseHost is BASE_URL's host, "" without BASE_URL.
+func (a *App) baseHost() string {
+	if a.cfg.BaseURL == "" {
+		return ""
+	}
+	u, err := url.Parse(a.cfg.BaseURL)
+	if err != nil {
+		return ""
+	}
+	return u.Host
 }
 
 func (a *App) sameOrigin(r *http.Request) bool {
