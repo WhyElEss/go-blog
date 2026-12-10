@@ -252,7 +252,7 @@ Keep `blog_data` until the blog is checked; `docker volume rm blog_data` afterwa
 | `ADMIN_PASSWORD_HASH` | Required: the first password. Made by `blog hashpw`. |
 | `ADMIN_USER` | The first user name, `admin` by default. |
 | `ADMIN_UI` | `off` leaves out `/admin/` (404) and the password, for a standby copy of another install. |
-| `BASE_URL` | Public origin, e.g. `https://blog.example.com`: absolute links in RSS, link previews, the canonical links, robots.txt and the sitemap. Set it on any public install; without it the request's host name stands in. |
+| `BASE_URL` | Public origin, e.g. `https://blog.example.com`: absolute links in RSS, link previews, the canonical links, robots.txt and the sitemap. Set it on any public install; without it the request's host name stands in. With it, a request under any other host name (a standby copy's own hostname, the LAN address) gets `X-Robots-Tag: noindex`. |
 | `HOST_PORT` | Host port, 8096 by default. |
 | `TZ` | Time zone for publication dates, e.g. `America/Toronto`. |
 | `TRUST_PROXY_HEADERS` | `true` behind Cloudflare: the login rate limit reads `CF-Connecting-IP`. |
